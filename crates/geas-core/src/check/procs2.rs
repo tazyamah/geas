@@ -187,34 +187,13 @@ impl<'c, 'a> ProcChecker<'c, 'a> {
             }
             Expr::Call { n, args } if NUM_FUNCS.contains(&n.as_str()) && !self.ck.parts.contains_key(n) && !args.is_empty() => {
                 let ivs: Vec<Iv> = args.iter().map(|a| self.interval(a, env)).collect();
-                let los: Vec<&Option<Q>> = ivs.iter().map(|x| &x.0).collect();
-                let his: Vec<&Option<Q>> = ivs.iter().map(|x| &x.1).collect();
                 if n == "min" {
-                    let lo = if los.iter().any(|x| x.is_none()) { None } else { los.iter().map(|x| (**x).clone().unwrap()).min() };
-                    let hi = his.iter().filter_map(|x| (**x).clone()).min();
-                    return (lo, hi);
+                    return ivs[1..].iter().fold(ivs[0].clone(), |acc, x| iv_min(&acc, x));
                 }
                 if n == "max" {
-                    let lo = los.iter().filter_map(|x| (**x).clone()).max();
-                    let hi = if his.iter().any(|x| x.is_none()) { None } else { his.iter().map(|x| (**x).clone().unwrap()).max() };
-                    return (lo, hi);
+                    return ivs[1..].iter().fold(ivs[0].clone(), |acc, x| iv_max(&acc, x));
                 }
-                let (lo, hi) = ivs[0].clone();
-                if let Some(l) = &lo {
-                    if !l.is_negative() {
-                        return (lo, hi);
-                    }
-                }
-                if let Some(h) = &hi {
-                    if !h.is_positive() {
-                        return (Some(-h.clone()), lo.map(|l| -l));
-                    }
-                }
-                let top = match (&lo, &hi) {
-                    (Some(l), Some(h)) => Some(qmax(&-l.clone(), h)),
-                    _ => None,
-                };
-                (Some(q(0)), top)
+                iv_abs(&ivs[0])
             }
             Expr::Cond { c, a, b } => {
                 let saved = self.facts.clone();
@@ -304,46 +283,7 @@ impl<'c, 'a> ProcChecker<'c, 'a> {
             dl = Some(d1.clone());
             dh = dh.map(|h| qmax(&h, &d1));
         }
-        let out: Iv;
-        if dl.as_ref().map_or(false, |d| d >= &q(1)) {
-            let dlv = dl.clone().unwrap();
-            let fdiv = |n: &Q, d: &Option<Q>| -> Q {
-                match d {
-                    None => {
-                        if n.is_negative() {
-                            q(-1)
-                        } else {
-                            q(0)
-                        }
-                    }
-                    Some(d) => qi(q_floor(&(n / d))),
-                }
-            };
-            if op == "%" {
-                let mut hi = dh.as_ref().map(|h| h - q(1));
-                if nl.as_ref().map_or(false, |l| !l.is_negative()) && nh.is_some() {
-                    hi = Some(match &hi {
-                        None => nh.clone().unwrap(),
-                        Some(h) => qmin(h, nh.as_ref().unwrap()),
-                    });
-                }
-                out = (Some(q(0)), hi);
-            } else {
-                let lo = nl.as_ref().map(|n| qmin(&fdiv(n, &Some(dlv.clone())), &fdiv(n, &dh)));
-                let hi = nh.as_ref().map(|n| qmax(&fdiv(n, &Some(dlv.clone())), &fdiv(n, &dh)));
-                out = (lo, hi);
-            }
-        } else {
-            let m = match (&nl, &nh) {
-                (Some(l), Some(h)) => Some(qmax(&l.abs(), &h.abs())),
-                _ => None,
-            };
-            let dm = match (&dl, &dh) {
-                (Some(l), Some(h)) => Some(qmax(&l.abs(), &h.abs())),
-                _ => None,
-            };
-            out = if op == "%" { (Some(q(0)), dm.map(|d| d - q(1))) } else { (m.as_ref().map(|m| -m.clone()), m) };
-        }
+        let out = iv_divmod(op, &(nl, nh), &(dl, dh));
         if let Some(d) = dflt {
             let di = self.interval(d, env);
             return iv_join_one(&out, &di);
