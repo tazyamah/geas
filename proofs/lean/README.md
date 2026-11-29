@@ -26,7 +26,13 @@
 
 ## Rust との突き合わせ
 
-`crates/geas-core/tests/lean_diff.rs` が、区間の計算（`iv_add`・`iv_neg`・`iv_mul`・`iv_min`・`iv_max`・`iv_abs`）に乱数の入力 3,000 件（固定の種。限りなし・0・大きな値を含む）を渡し、Rust の答えと、Lean のモデル（`Geas/Diff.lean` 経由）の答えが同じであることを確かめます。`lean` が PATH に無ければ飛ばします（`GEAS_LEAN` で場所を指定）。`iv_min`・`iv_max`・`iv_abs` は、突き合わせるために `interval` の中から `num.rs` に出した関数です（動きは変えていません）。まだ機械で確かめていないのは、`check_calc` の「収まる」の判定と、`rustgen.rs` の生成文字列です。
+`crates/geas-core/tests/lean_diff.rs` が、区間の計算（`iv_add`・`iv_neg`・`iv_mul`・`iv_min`・`iv_max`・`iv_abs`）に乱数の入力 3,000 件（固定の種。限りなし・0・大きな値を含む）を渡し、Rust の答えと、Lean のモデル（`Geas/Diff.lean` 経由）の答えが同じであることを確かめます。`lean` が PATH に無ければ飛ばします（`GEAS_LEAN` で場所を指定）。`iv_min`・`iv_max`・`iv_abs` は、突き合わせるために `interval` の中から `num.rs` に出した関数です（動きは変えていません）。
+
+`crates/geas-cli/tests/lean_gen.rs` は、乱数の式（足す・引く・掛ける・min・max。入力の型の範囲は 6 通り）300 件で、次の 2 つを確かめます。
+1. geas の検査が「途中の計算が収まると示せません」と言う式と、Lean の検査（`Expr.okB`。`Expr.ok` と同じと証明済み）が通らない式が、全件で同じ。
+2. 検査が通る式のうち 60 件を、1 つの `.geas` に入れて Rust を生成し、実際に動かした値が、Lean の評価（桁の限りがない整数）と同じ。
+
+わざと生成を壊す（掛け算を足し算にする）と、2 で落ちることを確かめてあります。`abs` は、検査器が `check_calc` で見ず、生成も常に `checked_abs` なので、この試験の式には入れていません。
 
 ## 動かし方
 

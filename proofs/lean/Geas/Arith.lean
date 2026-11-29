@@ -406,6 +406,39 @@ theorem wrapping (decl : Nat → Iv) (env : Nat → Int) (henv : ∀ i, (decl i)
   | .max a b, ⟨h1, h2⟩ => by
       simp [Expr.evalW, wrapping decl env henv a h1, wrapping decl env henv b h2, Expr.eval]
 
+/-! ## 検査を計算で決められる形（突き合わせの実行用） -/
+
+def Iv.fitsB (v : Iv) : Bool :=
+  match v.lo, v.hi with
+  | some l, some h => decide (inRange l) && decide (inRange h)
+  | _, _ => false
+
+theorem Iv.fitsB_iff (v : Iv) : v.fitsB = true ↔ v.fits := by
+  unfold Iv.fitsB Iv.fits
+  cases hl : v.lo <;> cases hh : v.hi <;> simp
+
+def Expr.okB (decl : Nat → Iv) : Expr → Bool
+  | .num v => decide (inRange v)
+  | .var i => (decl i).fitsB
+  | .neg e => e.okB decl && (e.iv decl).neg.fitsB
+  | .abs e => e.okB decl && (e.iv decl).abs.fitsB
+  | .add a b => a.okB decl && b.okB decl && ((a.iv decl).add (b.iv decl)).fitsB
+  | .sub a b => a.okB decl && b.okB decl && ((a.iv decl).add (b.iv decl).neg).fitsB
+  | .mul a b => a.okB decl && b.okB decl && ((a.iv decl).mul (b.iv decl)).fitsB
+  | .min a b => a.okB decl && b.okB decl
+  | .max a b => a.okB decl && b.okB decl
+
+theorem Expr.okB_iff (decl : Nat → Iv) : ∀ e : Expr, e.okB decl = true ↔ e.ok decl
+  | .num v => by simp [Expr.okB, Expr.ok]
+  | .var i => (decl i).fitsB_iff
+  | .neg e => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl e, Iv.fitsB_iff]
+  | .abs e => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl e, Iv.fitsB_iff]
+  | .add a b => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl a, Expr.okB_iff decl b, Iv.fitsB_iff, and_assoc]
+  | .sub a b => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl a, Expr.okB_iff decl b, Iv.fitsB_iff, and_assoc]
+  | .mul a b => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl a, Expr.okB_iff decl b, Iv.fitsB_iff, and_assoc]
+  | .min a b => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl a, Expr.okB_iff decl b]
+  | .max a b => by simp [Expr.okB, Expr.ok, Expr.okB_iff decl a, Expr.okB_iff decl b]
+
 #print axioms sound
 #print axioms checked
 #print axioms wrapping
