@@ -16,7 +16,7 @@ fn next(s: &mut u64) -> u64 {
 }
 
 /// 入力の型の範囲（小さいものから、掛け算 2 つで i128 に収まらないものまで）
-const RANGES: [(i128, i128); 6] = [(0, 9), (-5, 5), (0, 1 << 40), (-(1 << 62), 1 << 62), (0, 9_000_000_000_000_000_000), (-9_000_000_000_000_000_000, 9_000_000_000_000_000_000)];
+const RANGES: [(i128, i128); 8] = [(1, 9), (1, 1 << 40), (0, 9), (-5, 5), (0, 1 << 40), (-(1 << 62), 1 << 62), (0, 9_000_000_000_000_000_000), (-9_000_000_000_000_000_000, 9_000_000_000_000_000_000)];
 
 struct Gen {
     text: String,
@@ -27,15 +27,31 @@ fn gen(s: &mut u64, depth: u32) -> Gen {
     let leaf = depth == 0 || next(s) % 4 == 0;
     if leaf {
         if next(s) % 5 == 0 {
-            let n = next(s) % 21;
+            let n = next(s) % 20 + 1;
             return Gen { text: n.to_string(), rpn: vec![format!("#{}", n)] };
         }
         let i = (next(s) % 3) as usize;
         return Gen { text: ["a", "b", "c"][i].to_string(), rpn: vec![format!("v{}", i)] };
     }
-    let (l, r) = (gen(s, depth - 1), gen(s, depth - 1));
-    let op = ["add", "sub", "mul", "mul", "min", "max"][(next(s) % 6) as usize];
+    let (l, mut r) = (gen(s, depth - 1), gen(s, depth - 1));
+    let op = ["add", "sub", "mul", "mul", "min", "max", "div", "mod", "cond"][(next(s) % 9) as usize];
+    if op == "cond" {
+        // if 式：条件の右が定数だと、検査器は名前の範囲を絞る（Lean のモデルは絞らない）ので、定数のままにしない
+        if r.rpn.len() == 1 && r.rpn[0].starts_with('#') {
+            r = Gen { text: format!("({} + 0)", r.text), rpn: vec![r.rpn[0].clone(), "#0".into(), "add".into()] };
+        }
+        let (a, b) = (gen(s, depth - 1), gen(s, depth - 1));
+        let text = format!("(if {} < {} then {} else {})", l.text, r.text, a.text, b.text);
+        let mut rpn = l.rpn;
+        rpn.extend(r.rpn);
+        rpn.extend(a.rpn);
+        rpn.extend(b.rpn);
+        rpn.push("cond".to_string());
+        return Gen { text, rpn };
+    }
     let text = match op {
+        "div" => format!("({} / {})", l.text, r.text),
+        "mod" => format!("({} % {})", l.text, r.text),
         "add" => format!("({} + {})", l.text, r.text),
         "sub" => format!("({} - {})", l.text, r.text),
         "mul" => format!("({} * {})", l.text, r.text),
@@ -90,8 +106,8 @@ fn lean_gen() {
         rust_ok: bool,
     }
     let mut cases = vec![];
-    for _ in 0..300 {
-        let ty = [(next(&mut seed) % 6) as usize, (next(&mut seed) % 6) as usize, (next(&mut seed) % 6) as usize];
+    for _ in 0..600 {
+        let ty = [(next(&mut seed) % 8) as usize, (next(&mut seed) % 8) as usize, (next(&mut seed) % 8) as usize];
         let g = gen(&mut seed, 3);
         let mut vals = [0i128; 3];
         for i in 0..3 {
@@ -105,7 +121,7 @@ fn lean_gen() {
         }
         // geas の検査：途中の計算が収まると示せないか
         let src = format!("{}{}{}", ltypes(), RESULT, deed("put", &ty, &g.text));
-        let rust_ok = with_check(&src, false, |ck| !ck.diags.iter().any(|d| d.level == geas_core::check::ERROR && d.msg.contains("途中の計算が収まると示せません")));
+        let rust_ok = with_check(&src, false, |ck| !ck.diags.iter().any(|d| d.level == geas_core::check::ERROR && (d.msg.contains("途中の計算が収まると示せません") || d.msg.contains("が 0 になる道があります"))));
         cases.push(Case { ty, g, vals, rust_ok });
     }
     // Lean の検査と評価
@@ -129,7 +145,7 @@ fn lean_gen() {
     eprintln!("検査が通る式 {} 件、通らない式 {} 件", n_ok, n_ng);
     assert!(n_ok > 30 && n_ng > 30, "通る式・通らない式の両方が要る: {} {}", n_ok, n_ng);
     // 検査が通る式は、生成した Rust で動かした値が、Lean の評価と同じ
-    let picked: Vec<usize> = (0..cases.len()).filter(|&i| got[i].starts_with("ok")).take(60).collect();
+    let picked: Vec<usize> = (0..cases.len()).filter(|&i| got[i].starts_with("ok")).take(100).collect();
     let mut src = format!("{}{}", ltypes(), RESULT);
     let mut reqs = vec![];
     for (k, &i) in picked.iter().enumerate() {

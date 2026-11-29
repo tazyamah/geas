@@ -235,3 +235,65 @@ pub fn iv_join_one(a: &Iv, b: &Iv) -> Iv {
 pub fn zero() -> Q {
     Q::zero()
 }
+
+fn qmax(a: &Q, b: &Q) -> Q {
+    if a >= b {
+        a.clone()
+    } else {
+        b.clone()
+    }
+}
+fn qmin(a: &Q, b: &Q) -> Q {
+    if a <= b {
+        a.clone()
+    } else {
+        b.clone()
+    }
+}
+
+/// 割り算（負の無限大へ切り捨て）・余りの値の範囲。n は割られる数、d は割る数の範囲（Lean の Iv.div・Iv.mod と対応）
+pub fn iv_divmod(op: &str, n: &Iv, d: &Iv) -> Iv {
+    let (nl, nh) = n.clone();
+    let (dl, dh) = d.clone();
+    let out: Iv;
+        if dl.as_ref().map_or(false, |d| d >= &q(1)) {
+            let dlv = dl.clone().unwrap();
+            let fdiv = |n: &Q, d: &Option<Q>| -> Q {
+                match d {
+                    None => {
+                        if n.is_negative() {
+                            q(-1)
+                        } else {
+                            q(0)
+                        }
+                    }
+                    Some(d) => qi(q_floor(&(n / d))),
+                }
+            };
+            if op == "%" {
+                let mut hi = dh.as_ref().map(|h| h - q(1));
+                if nl.as_ref().map_or(false, |l| !l.is_negative()) && nh.is_some() {
+                    hi = Some(match &hi {
+                        None => nh.clone().unwrap(),
+                        Some(h) => qmin(h, nh.as_ref().unwrap()),
+                    });
+                }
+                out = (Some(q(0)), hi);
+            } else {
+                let lo = nl.as_ref().map(|n| qmin(&fdiv(n, &Some(dlv.clone())), &fdiv(n, &dh)));
+                let hi = nh.as_ref().map(|n| qmax(&fdiv(n, &Some(dlv.clone())), &fdiv(n, &dh)));
+                out = (lo, hi);
+            }
+        } else {
+            let m = match (&nl, &nh) {
+                (Some(l), Some(h)) => Some(qmax(&l.abs(), &h.abs())),
+                _ => None,
+            };
+            let dm = match (&dl, &dh) {
+                (Some(l), Some(h)) => Some(qmax(&l.abs(), &h.abs())),
+                _ => None,
+            };
+            out = if op == "%" { (Some(q(0)), dm.map(|d| d - q(1))) } else { (m.as_ref().map(|m| -m.clone()), m) };
+        }
+    out
+}

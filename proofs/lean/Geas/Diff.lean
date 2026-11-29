@@ -24,6 +24,9 @@ def runLine (line : String) : String :=
       | "min" => a.min b
       | "max" => a.max b
       | "abs" => a.abs
+      | "div" => a.div b
+      | "mod" => a.mod b
+      | "join" => a.join b
       | _ => ⟨none, none⟩
     s!"{showB r.lo} {showB r.hi}"
   | _ => "bad"

@@ -283,46 +283,7 @@ impl<'c, 'a> ProcChecker<'c, 'a> {
             dl = Some(d1.clone());
             dh = dh.map(|h| qmax(&h, &d1));
         }
-        let out: Iv;
-        if dl.as_ref().map_or(false, |d| d >= &q(1)) {
-            let dlv = dl.clone().unwrap();
-            let fdiv = |n: &Q, d: &Option<Q>| -> Q {
-                match d {
-                    None => {
-                        if n.is_negative() {
-                            q(-1)
-                        } else {
-                            q(0)
-                        }
-                    }
-                    Some(d) => qi(q_floor(&(n / d))),
-                }
-            };
-            if op == "%" {
-                let mut hi = dh.as_ref().map(|h| h - q(1));
-                if nl.as_ref().map_or(false, |l| !l.is_negative()) && nh.is_some() {
-                    hi = Some(match &hi {
-                        None => nh.clone().unwrap(),
-                        Some(h) => qmin(h, nh.as_ref().unwrap()),
-                    });
-                }
-                out = (Some(q(0)), hi);
-            } else {
-                let lo = nl.as_ref().map(|n| qmin(&fdiv(n, &Some(dlv.clone())), &fdiv(n, &dh)));
-                let hi = nh.as_ref().map(|n| qmax(&fdiv(n, &Some(dlv.clone())), &fdiv(n, &dh)));
-                out = (lo, hi);
-            }
-        } else {
-            let m = match (&nl, &nh) {
-                (Some(l), Some(h)) => Some(qmax(&l.abs(), &h.abs())),
-                _ => None,
-            };
-            let dm = match (&dl, &dh) {
-                (Some(l), Some(h)) => Some(qmax(&l.abs(), &h.abs())),
-                _ => None,
-            };
-            out = if op == "%" { (Some(q(0)), dm.map(|d| d - q(1))) } else { (m.as_ref().map(|m| -m.clone()), m) };
-        }
+        let out = iv_divmod(op, &(nl, nh), &(dl, dh));
         if let Some(d) = dflt {
             let di = self.interval(d, env);
             return iv_join_one(&out, &di);

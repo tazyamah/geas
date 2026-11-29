@@ -37,10 +37,10 @@ fn lean_diff() {
     let st = Command::new(&lean).current_dir(&root).args(["-o", "Geas/Arith.olean", "Geas/Arith.lean"]).status().unwrap();
     assert!(st.success(), "Arith.lean が通らない");
     let mut seed = 20261128u64;
-    let ops = ["add", "neg", "mul", "min", "max", "abs"];
+    let ops = ["add", "neg", "mul", "min", "max", "abs", "div", "mod", "join"];
     let (mut input, mut expect) = (String::new(), Vec::new());
-    for _ in 0..3000 {
-        let op = ops[(next(&mut seed) % 6) as usize];
+    for _ in 0..12000 {
+        let op = ops[(next(&mut seed) % 9) as usize];
         // 下限 ≤ 上限 になるように、2 点から作る（None はそのまま）
         let mk = |s: &mut u64| -> (Option<i128>, Option<i128>) {
             let (x, y) = (bound(s), bound(s));
@@ -52,17 +52,24 @@ fn lean_diff() {
         let (a, b) = (mk(&mut seed), mk(&mut seed));
         let ia: Iv = (a.0.map(q), a.1.map(q));
         let ib: Iv = (b.0.map(q), b.1.map(q));
+        // 割る数は、下限が 1 以上のときだけ比べる（そうでない式は、検査が止める）
+        if (op == "div" || op == "mod") && !ib.0.as_ref().map_or(false, |l| *l >= q(1)) {
+            continue;
+        }
         let r = match op {
             "add" => iv_add(&ia, &ib),
             "neg" => iv_neg(&ia),
             "mul" => iv_mul(&ia, &ib),
             "min" => iv_min(&ia, &ib),
             "max" => iv_max(&ia, &ib),
+            "div" | "mod" => iv_divmod(if op == "div" { "/" } else { "%" }, &ia, &ib),
+            "join" => iv_join_one(&ia, &ib),
             _ => iv_abs(&ia),
         };
         input.push_str(&format!("{} {} {} {} {}\n", op, show(&ia.0), show(&ia.1), show(&ib.0), show(&ib.1)));
         expect.push(format!("{} {}", show(&r.0), show(&r.1)));
     }
+    eprintln!("比べた件数: div {} mod {} 全体 {}", input.lines().filter(|l| l.starts_with("div")).count(), input.lines().filter(|l| l.starts_with("mod")).count(), expect.len());
     let mut child = Command::new(&lean)
         .current_dir(&root)
         .env("LEAN_PATH", &root)
